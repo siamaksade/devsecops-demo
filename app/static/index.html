@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Journal</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #f8f7f4;
+    --surface: #ffffff;
+    --border: #e2e0db;
+    --text: #1a1a1a;
+    --muted: #6b6b6b;
+    --accent: #2563eb;
+    --danger: #dc2626;
+    --success: #16a34a;
+    --warn: #ca8a04;
+    --radius: 8px;
+    --shadow: 0 1px 3px rgba(0,0,0,0.08);
+  }
+
+  body { background: var(--bg); color: var(--text); font: 15px/1.6 system-ui, sans-serif; }
+
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    gap: 32px;
+    height: 52px;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+
+  header h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.2px; }
+
+  nav { display: flex; gap: 4px; }
+  nav button {
+    background: none;
+    border: none;
+    padding: 6px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  nav button.active, nav button:hover { background: var(--bg); color: var(--text); }
+
+  #health-dot {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--border);
+  }
+  .dot.ok { background: var(--success); }
+  .dot.bad { background: var(--danger); }
+
+  main { max-width: 800px; margin: 0 auto; padding: 32px 24px; }
+
+  .page { display: none; }
+  .page.active { display: block; }
+
+  /* ── Record page ── */
+  #rec-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    box-shadow: var(--shadow);
+  }
+
+  .rec-row { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+
+  #rec-label {
+    flex: 1;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 14px;
+    outline: none;
+  }
+  #rec-label:focus { border-color: var(--accent); }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 18px;
+    border-radius: 6px;
+    border: none;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { opacity: 0.9; }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-danger:hover { opacity: 0.9; }
+  .btn-ghost {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .btn-ghost:hover { background: var(--bg); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  #rec-status-line {
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 16px;
+    min-height: 20px;
+  }
+
+  #rec-timer {
+    font-size: 28px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    letter-spacing: -1px;
+    margin-bottom: 20px;
+    display: none;
+  }
+
+  .pulse { animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  /* ── History list ── */
+  .rec-list { display: flex; flex-direction: column; gap: 12px; }
+
+  .rec-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    box-shadow: var(--shadow);
+    cursor: pointer;
+  }
+  .rec-item:hover { border-color: var(--accent); }
+
+  .rec-item-header { display: flex; justify-content: space-between; align-items: baseline; }
+  .rec-item-label { font-weight: 600; font-size: 15px; }
+  .rec-item-date { font-size: 12px; color: var(--muted); }
+
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 100px;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+  }
+  .badge-complete { background: #dcfce7; color: var(--success); }
+  .badge-transcribing, .badge-summarizing { background: #fef9c3; color: var(--warn); }
+  .badge-recording { background: #fee2e2; color: var(--danger); }
+  .badge-failed { background: #fee2e2; color: var(--danger); }
+
+  .rec-item-summary { font-size: 13px; color: var(--muted); margin-top: 6px; }
+
+  /* ── Detail panel ── */
+  #detail-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px 28px;
+    box-shadow: var(--shadow);
+    display: none;
+    margin-bottom: 24px;
+  }
+  #detail-panel.visible { display: block; }
+
+  .detail-actions { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
+
+  .section-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  .text-block {
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--text);
+    background: var(--bg);
+    border-radius: 6px;
+    padding: 12px 16px;
+    margin-bottom: 20px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  /* ── Journal page ── */
+  .journal-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+
+  @media (max-width: 600px) { .journal-layout { grid-template-columns: 1fr; } }
+
+  .journal-editor {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    box-shadow: var(--shadow);
+  }
+
+  .journal-editor h2 { font-size: 14px; font-weight: 600; margin-bottom: 12px; }
+
+  #journal-date {
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 14px;
+    margin-bottom: 10px;
+    outline: none;
+  }
+  #journal-date:focus { border-color: var(--accent); }
+
+  #journal-content {
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-size: 14px;
+    font-family: inherit;
+    line-height: 1.6;
+    resize: vertical;
+    min-height: 180px;
+    outline: none;
+  }
+  #journal-content:focus { border-color: var(--accent); }
+
+  .journal-entry-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    box-shadow: var(--shadow);
+    cursor: pointer;
+    margin-bottom: 10px;
+  }
+  .journal-entry-card:hover { border-color: var(--accent); }
+  .journal-entry-card.selected { border-color: var(--accent); }
+
+  .journal-entry-date { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+  .journal-entry-preview { font-size: 13px; color: var(--muted); }
+
+  #journal-status { font-size: 13px; color: var(--muted); margin: 10px 0; min-height: 18px; }
+
+  /* ── Journal detail view ── */
+  #journal-detail {
+    display: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px 28px;
+    box-shadow: var(--shadow);
+    margin-bottom: 20px;
+  }
+  #journal-detail.visible { display: block; }
+
+  .empty-state { text-align: center; color: var(--muted); padding: 60px 0; font-size: 14px; }
+
+  /* filter row */
+  .filter-row { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; align-items: center; }
+  .filter-row input, .filter-row select {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 13px;
+    outline: none;
+    background: var(--surface);
+  }
+  .filter-row input:focus, .filter-row select:focus { border-color: var(--accent); }
+
+  /* spinner */
+  .spinner {
+    display: inline-block;
+    width: 14px; height: 14px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    vertical-align: middle;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Journal</h1>
+  <nav>
+    <button class="active" data-page="record">Record</button>
+    <button data-page="history">History</button>
+    <button data-page="journal">Journal</button>
+  </nav>
+  <div id="health-dot">
+    <span class="dot" id="dot-whisper" title="Whisper"></span>W
+    <span class="dot" id="dot-ollama" title="Ollama"></span>O
+  </div>
+</header>
+
+<main>
+
+  <!-- ── Record page ── -->
+  <div class="page active" id="page-record">
+    <div id="rec-card">
+      <div class="rec-row">
+        <input id="rec-label" type="text" placeholder="Label (optional)" />
+        <button class="btn btn-primary" id="btn-start">&#9679; Record</button>
+        <button class="btn btn-danger" id="btn-stop" disabled>&#9632; Stop</button>
+      </div>
+      <div id="rec-timer">00:00</div>
+      <div id="rec-status-line">Ready.</div>
+    </div>
+  </div>
+
+  <!-- ── History page ── -->
+  <div class="page" id="page-history">
+    <div class="filter-row">
+      <input type="date" id="filter-date" placeholder="Filter by date" />
+      <select id="filter-status">
+        <option value="">All statuses</option>
+        <option value="complete">Complete</option>
+        <option value="transcribing">Transcribing</option>
+        <option value="summarizing">Summarizing</option>
+        <option value="failed">Failed</option>
+      </select>
+      <button class="btn btn-ghost" id="btn-refresh-history">Refresh</button>
+    </div>
+
+    <div id="detail-panel">
+      <div class="detail-actions" id="detail-actions"></div>
+      <div id="detail-body"></div>
+    </div>
+
+    <div class="rec-list" id="rec-list">
+      <div class="empty-state">Loading…</div>
+    </div>
+  </div>
+
+  <!-- ── Journal page ── -->
+  <div class="page" id="page-journal">
+    <div class="journal-layout">
+      <div>
+        <div class="journal-editor">
+          <h2>Today's Entry</h2>
+          <input type="date" id="journal-date" />
+          <textarea id="journal-content" placeholder="Write your thoughts…"></textarea>
+          <div id="journal-status"></div>
+          <div style="display:flex;gap:8px;margin-top:8px;">
+            <button class="btn btn-primary" id="btn-journal-save">Save</button>
+            <button class="btn btn-ghost" id="btn-journal-summarize" disabled>Summarize</button>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div id="journal-list"></div>
+      </div>
+    </div>
+
+    <div id="journal-detail">
+      <div class="detail-actions" id="journal-detail-actions"></div>
+      <div id="journal-detail-body"></div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+// ── Navigation ────────────────────────────────────────────────────────────
+
+const pages = {};
+document.querySelectorAll('.page').forEach(p => pages[p.id.replace('page-','')] = p);
+const navBtns = document.querySelectorAll('nav button');
+
+navBtns.forEach(btn => {
+  btn.addEventListener('click', () => {
+    navBtns.forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    Object.values(pages).forEach(p => p.classList.remove('active'));
+    pages[btn.dataset.page].classList.add('active');
+    if (btn.dataset.page === 'history') loadHistory();
+    if (btn.dataset.page === 'journal') { loadJournalList(); initJournalDate(); }
+  });
+});
+
+// ── Health ────────────────────────────────────────────────────────────────
+
+async function pollHealth() {
+  try {
+    const r = await fetch('/health');
+    const d = await r.json();
+    document.getElementById('dot-whisper').className = 'dot ' + (d.whisper === 'ok' ? 'ok' : 'bad');
+    document.getElementById('dot-ollama').className = 'dot ' + (d.ollama === 'ok' ? 'ok' : 'bad');
+  } catch { /* server down */ }
+}
+pollHealth();
+setInterval(pollHealth, 30000);
+
+// ── Record ────────────────────────────────────────────────────────────────
+
+let mediaRecorder = null;
+let chunks = [];
+let activeRecordingId = null;
+let timerInterval = null;
+let timerSeconds = 0;
+
+const btnStart = document.getElementById('btn-start');
+const btnStop  = document.getElementById('btn-stop');
+const recLabel = document.getElementById('rec-label');
+const recStatus = document.getElementById('rec-status-line');
+const recTimer = document.getElementById('rec-timer');
+
+function setRecStatus(msg) { recStatus.textContent = msg; }
+
+function startTimer() {
+  timerSeconds = 0;
+  recTimer.style.display = 'block';
+  timerInterval = setInterval(() => {
+    timerSeconds++;
+    const m = String(Math.floor(timerSeconds / 60)).padStart(2, '0');
+    const s = String(timerSeconds % 60).padStart(2, '0');
+    recTimer.textContent = `${m}:${s}`;
+  }, 1000);
+}
+
+function stopTimer() {
+  clearInterval(timerInterval);
+  timerInterval = null;
+  recTimer.style.display = 'none';
+}
+
+btnStart.addEventListener('click', async () => {
+  btnStart.disabled = true;
+  setRecStatus('Requesting microphone…');
+
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    setRecStatus('Microphone access denied.');
+    btnStart.disabled = false;
+    return;
+  }
+
+  // Start session on server
+  const body = recLabel.value.trim() ? { label: recLabel.value.trim() } : {};
+  let resp;
+  try {
+    resp = await fetch('/recordings/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    setRecStatus('Server unreachable.');
+    btnStart.disabled = false;
+    stream.getTracks().forEach(t => t.stop());
+    return;
+  }
+
+  if (!resp.ok) {
+    const err = await resp.json();
+    setRecStatus(`Error: ${err.detail}`);
+    btnStart.disabled = false;
+    stream.getTracks().forEach(t => t.stop());
+    return;
+  }
+
+  const data = await resp.json();
+  activeRecordingId = data.recording_id;
+
+  chunks = [];
+  mediaRecorder = new MediaRecorder(stream);
+  mediaRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+  mediaRecorder.start(250);
+
+  btnStop.disabled = false;
+  startTimer();
+  setRecStatus(`Recording — ${data.label || 'unlabelled'}`);
+});
+
+btnStop.addEventListener('click', async () => {
+  if (!mediaRecorder) return;
+  btnStop.disabled = true;
+  setRecStatus('Stopping…');
+
+  mediaRecorder.stop();
+  mediaRecorder.stream.getTracks().forEach(t => t.stop());
+
+  await new Promise(resolve => { mediaRecorder.onstop = resolve; });
+  stopTimer();
+
+  const blob = new Blob(chunks, { type: chunks[0]?.type || 'audio/webm' });
+  const form = new FormData();
+  form.append('recording_id', activeRecordingId);
+  form.append('audio', blob, 'recording.webm');
+
+  setRecStatus('Uploading audio…');
+  let resp;
+  try {
+    resp = await fetch('/recordings/stop', { method: 'POST', body: form });
+  } catch {
+    setRecStatus('Upload failed — server unreachable.');
+    btnStart.disabled = false;
+    return;
+  }
+
+  if (!resp.ok) {
+    const err = await resp.json();
+    setRecStatus(`Error: ${err.detail}`);
+    btnStart.disabled = false;
+    return;
+  }
+
+  setRecStatus('Transcribing… (this may take a minute)');
+  pollRecordingStatus(activeRecordingId);
+  activeRecordingId = null;
+  mediaRecorder = null;
+  chunks = [];
+  btnStart.disabled = false;
+  recLabel.value = '';
+});
+
+async function pollRecordingStatus(id) {
+  const MAX_POLLS = 600; // 20 minutes
+  for (let i = 0; i < MAX_POLLS; i++) {
+    await sleep(2000);
+    try {
+      const r = await fetch(`/recordings/${id}`);
+      if (!r.ok) { setRecStatus('Polling error.'); return; }
+      const d = await r.json();
+      if (d.status === 'complete') {
+        setRecStatus(`Done! Summary: ${d.summary || '(no summary)'}`);
+        return;
+      }
+      if (d.status === 'failed') {
+        setRecStatus(`Processing failed. Go to History to retry.`);
+        return;
+      }
+      setRecStatus(d.status === 'transcribing' ? 'Transcribing…' : 'Summarizing…');
+    } catch { /* transient */ }
+  }
+  setRecStatus('Timed out waiting for result.');
+}
+
+// ── History ───────────────────────────────────────────────────────────────
+
+async function loadHistory() {
+  const date = document.getElementById('filter-date').value;
+  const status = document.getElementById('filter-status').value;
+  let url = '/recordings?limit=50&offset=0';
+  if (date) url += `&date=${date}`;
+  if (status) url += `&status=${status}`;
+
+  document.getElementById('rec-list').innerHTML = '<div class="empty-state"><span class="spinner"></span></div>';
+  hideDetail();
+
+  const r = await fetch(url);
+  const d = await r.json();
+  renderRecList(d.items);
+}
+
+function renderRecList(items) {
+  const el = document.getElementById('rec-list');
+  if (!items.length) { el.innerHTML = '<div class="empty-state">No recordings found.</div>'; return; }
+  el.innerHTML = items.map(rec => `
+    <div class="rec-item" data-id="${rec.id}">
+      <div class="rec-item-header">
+        <span class="rec-item-label">${esc(rec.label || 'Unlabelled')}</span>
+        <span class="rec-item-date">${fmtDate(rec.started_at)}</span>
+      </div>
+      <div style="margin-top:6px;">
+        <span class="badge badge-${rec.status}">${rec.status}</span>
+        ${rec.duration_seconds ? `<span style="font-size:12px;color:var(--muted);margin-left:8px;">${fmtDuration(rec.duration_seconds)}</span>` : ''}
+      </div>
+    </div>
+  `).join('');
+  el.querySelectorAll('.rec-item').forEach(el => {
+    el.addEventListener('click', () => loadDetail(el.dataset.id));
+  });
+}
+
+async function loadDetail(id) {
+  const r = await fetch(`/recordings/${id}`);
+  const d = await r.json();
+  showDetail(d);
+}
+
+function showDetail(d) {
+  const panel = document.getElementById('detail-panel');
+  const actions = document.getElementById('detail-actions');
+  const body = document.getElementById('detail-body');
+
+  panel.classList.add('visible');
+  panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+  let actionsHtml = `<button class="btn btn-ghost" onclick="hideDetail()">✕ Close</button>`;
+  if (d.status === 'failed') {
+    actionsHtml += `<button class="btn btn-ghost" onclick="retryRec('${d.id}')">↺ Retry</button>`;
+  }
+  if (d.transcript && d.status !== 'summarizing') {
+    actionsHtml += `<button class="btn btn-ghost" onclick="resummarizeRec('${d.id}')">✦ Re-summarize</button>`;
+  }
+  actions.innerHTML = actionsHtml;
+
+  let bodyHtml = `<div style="margin-bottom:16px;">
+    <strong>${esc(d.label || 'Unlabelled')}</strong>
+    <span class="badge badge-${d.status}" style="margin-left:8px;">${d.status}</span>
+    <span style="font-size:12px;color:var(--muted);margin-left:8px;">${fmtDate(d.started_at)}</span>
+    ${d.duration_seconds ? `<span style="font-size:12px;color:var(--muted);margin-left:8px;">${fmtDuration(d.duration_seconds)}</span>` : ''}
+  </div>`;
+
+  if (d.summary) {
+    bodyHtml += `<div class="section-label">Summary</div><div class="text-block">${esc(d.summary)}</div>`;
+  }
+  if (d.transcript) {
+    bodyHtml += `<div class="section-label">Transcript</div><div class="text-block">${esc(d.transcript)}</div>`;
+  }
+  if (!d.transcript && !d.summary) {
+    bodyHtml += `<div style="color:var(--muted);font-size:13px;">Processing in progress…</div>`;
+  }
+
+  body.innerHTML = bodyHtml;
+}
+
+function hideDetail() {
+  document.getElementById('detail-panel').classList.remove('visible');
+}
+
+async function retryRec(id) {
+  await fetch(`/recordings/${id}/retry`, { method: 'POST' });
+  loadDetail(id);
+  setTimeout(() => loadHistory(), 2000);
+}
+
+async function resummarizeRec(id) {
+  await fetch(`/recordings/${id}/summarize`, { method: 'POST' });
+  setTimeout(() => loadDetail(id), 3000);
+}
+
+document.getElementById('filter-date').addEventListener('change', loadHistory);
+document.getElementById('filter-status').addEventListener('change', loadHistory);
+document.getElementById('btn-refresh-history').addEventListener('click', loadHistory);
+
+// ── Journal ───────────────────────────────────────────────────────────────
+
+let currentJournalDate = null;
+
+function initJournalDate() {
+  const today = new Date().toISOString().slice(0, 10);
+  document.getElementById('journal-date').value = today;
+  loadJournalEntry(today);
+}
+
+async function loadJournalList() {
+  const r = await fetch('/journal/entries?limit=30');
+  const d = await r.json();
+  const el = document.getElementById('journal-list');
+  if (!d.items.length) { el.innerHTML = '<div class="empty-state" style="padding:30px 0;">No entries yet.</div>'; return; }
+  el.innerHTML = d.items.map(e => `
+    <div class="journal-entry-card" data-date="${e.date}">
+      <div class="journal-entry-date">${e.date}</div>
+      <div class="journal-entry-preview">${esc((e.content_preview || '').slice(0, 80))}</div>
+      ${e.summary ? `<div style="font-size:12px;color:var(--success);margin-top:4px;">✓ Summarized</div>` : ''}
+    </div>
+  `).join('');
+  el.querySelectorAll('.journal-entry-card').forEach(card => {
+    card.addEventListener('click', () => {
+      document.getElementById('journal-date').value = card.dataset.date;
+      loadJournalEntry(card.dataset.date);
+    });
+  });
+}
+
+async function loadJournalEntry(date) {
+  currentJournalDate = date;
+  document.getElementById('journal-status').textContent = '';
+  const r = await fetch(`/journal/entries/${date}`);
+  if (r.status === 404) {
+    document.getElementById('journal-content').value = '';
+    document.getElementById('btn-journal-summarize').disabled = true;
+    document.getElementById('journal-detail').classList.remove('visible');
+    return;
+  }
+  const d = await r.json();
+  document.getElementById('journal-content').value = d.content;
+  document.getElementById('btn-journal-summarize').disabled = false;
+  showJournalDetail(d);
+}
+
+document.getElementById('journal-date').addEventListener('change', e => {
+  loadJournalEntry(e.target.value);
+});
+
+document.getElementById('btn-journal-save').addEventListener('click', async () => {
+  const date = document.getElementById('journal-date').value;
+  const content = document.getElementById('journal-content').value.trim();
+  if (!content) { document.getElementById('journal-status').textContent = 'Content cannot be empty.'; return; }
+
+  const statusEl = document.getElementById('journal-status');
+  statusEl.textContent = 'Saving…';
+
+  // Try PATCH first, then POST
+  let resp = await fetch(`/journal/entries/${date}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content }),
+  });
+  if (resp.status === 404) {
+    resp = await fetch('/journal/entries', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date, content }),
+    });
+  }
+
+  if (!resp.ok) {
+    const err = await resp.json();
+    statusEl.textContent = `Error: ${err.detail}`;
+    return;
+  }
+  const d = await resp.json();
+  statusEl.textContent = 'Saved.';
+  document.getElementById('btn-journal-summarize').disabled = false;
+  showJournalDetail(d);
+  loadJournalList();
+});
+
+document.getElementById('btn-journal-summarize').addEventListener('click', async () => {
+  const date = document.getElementById('journal-date').value;
+  const statusEl = document.getElementById('journal-status');
+  statusEl.textContent = 'Summarizing…';
+
+  await fetch(`/journal/entries/${date}/summarize`, { method: 'POST' });
+
+  // Poll until done
+  for (let i = 0; i < 120; i++) {
+    await sleep(2000);
+    const r = await fetch(`/journal/entries/${date}`);
+    const d = await r.json();
+    if (d.status === 'complete') {
+      statusEl.textContent = 'Summary ready.';
+      showJournalDetail(d);
+      loadJournalList();
+      return;
+    }
+    if (d.status === 'draft') {
+      statusEl.textContent = 'Summarization failed.';
+      return;
+    }
+  }
+  statusEl.textContent = 'Timed out.';
+});
+
+function showJournalDetail(d) {
+  const panel = document.getElementById('journal-detail');
+  panel.classList.add('visible');
+
+  const actionsHtml = `<span style="font-size:13px;color:var(--muted);">${d.date}</span>`;
+  document.getElementById('journal-detail-actions').innerHTML = actionsHtml;
+
+  let bodyHtml = '';
+  if (d.summary) {
+    bodyHtml += `<div class="section-label">Summary</div><div class="text-block">${esc(d.summary)}</div>`;
+  }
+
+  document.getElementById('journal-detail-body').innerHTML = bodyHtml;
+}
+
+// ── Utilities ─────────────────────────────────────────────────────────────
+
+function esc(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function fmtDate(iso) {
+  const d = new Date(iso);
+  return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function fmtDuration(s) {
+  const m = Math.floor(s / 60);
+  const sec = s % 60;
+  return m ? `${m}m ${sec}s` : `${sec}s`;
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// Auto-load history tab data on first visit
+loadHistory();
+</script>
+</body>
+</html>
