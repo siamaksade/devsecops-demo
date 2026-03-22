@@ -2,3 +2,5 @@
 __pycache__/
 data/audio_tmp/
 data/journal.db
+data/journal.db-shm
+data/journal.db-wal
