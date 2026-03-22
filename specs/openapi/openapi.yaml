@@ -1,0 +1,600 @@
+openapi: "3.1.0"
+
+info:
+  title: Local Conversation Summarizer & Daily Journal
+  version: "0.1.0"
+  description: >
+    A single-user, privacy-first web app that runs entirely on localhost.
+    Audio is captured in the browser, transcribed locally via faster-whisper,
+    and summarized via a local Ollama LLM. No data ever leaves the device.
+
+servers:
+  - url: http://localhost:8000
+    description: Local development server
+
+paths:
+
+  /health:
+    get:
+      summary: Check availability of Whisper and Ollama backends
+      operationId: healthCheck
+      tags: [system]
+      responses:
+        "200":
+          description: Health status of each backend dependency
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /recordings/start:
+    post:
+      summary: Start a new audio recording session
+      operationId: startRecording
+      tags: [recordings]
+      description: >
+        Registers a new recording in the database with status "recording".
+        Only one recording may be active at a time.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label:
+                  type: string
+                  description: Optional human-readable label for this recording
+                  example: "Team standup"
+      responses:
+        "201":
+          description: Recording session started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordingStarted"
+        "409":
+          description: A recording is already in progress
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+
+  /recordings/stop:
+    post:
+      summary: Stop the active recording and upload audio for transcription
+      operationId: stopRecording
+      tags: [recordings]
+      description: >
+        Accepts the recorded audio as a multipart file upload, stores it
+        temporarily, transitions the recording to "transcribing", and queues
+        a background faster-whisper transcription job. The raw audio file is
+        deleted from disk once transcription succeeds.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [recording_id, audio]
+              properties:
+                recording_id:
+                  type: string
+                  description: ID of the recording to stop
+                  example: "rec_001"
+                audio:
+                  type: string
+                  format: binary
+                  description: Audio file produced by the browser MediaRecorder API (WebM/Opus or WAV)
+      responses:
+        "202":
+          description: Recording stopped; transcription job queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordingStopped"
+        "404":
+          description: Recording not found or not currently active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+
+  /recordings:
+    get:
+      summary: List recordings in reverse chronological order
+      operationId: listRecordings
+      tags: [recordings]
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+            example: "2026-03-20"
+          description: Filter to recordings whose started_at falls on this calendar date (server local time)
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/RecordingStatus"
+          description: Filter by processing status
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 200
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+      responses:
+        "200":
+          description: Paginated list of recordings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordingList"
+
+  /recordings/{id}:
+    get:
+      summary: Get a single recording with transcript and summary
+      operationId: getRecording
+      tags: [recordings]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "rec_001"
+      responses:
+        "200":
+          description: Full recording detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordingDetail"
+        "404":
+          description: Recording not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+
+  /recordings/{id}/summarize:
+    post:
+      summary: Re-trigger Ollama summarization for a recording that has a transcript
+      operationId: summarizeRecording
+      tags: [recordings]
+      description: >
+        Can be used to regenerate the summary even if one already exists.
+        Requires the recording to have a non-null transcript (status must be
+        "complete" or "failed" after summarization attempted).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Summarization job queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobQueued"
+        "404":
+          description: Recording not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+        "422":
+          description: Recording has no transcript yet; cannot summarize
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+
+  /recordings/{id}/retry:
+    post:
+      summary: Retry the failed transcription or summarization job for a recording
+      operationId: retryRecording
+      tags: [recordings]
+      description: >
+        Only valid for recordings with status "failed".
+        Re-queues from the last failed step: if transcript is null,
+        re-runs Whisper; otherwise re-runs Ollama summarization.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Retry job queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobQueued"
+        "404":
+          description: Recording not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+        "409":
+          description: Recording is not in a failed state; retry not applicable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+
+  /journal/entries:
+    get:
+      summary: List journal entries in reverse chronological order
+      operationId: listJournalEntries
+      tags: [journal]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 30
+            minimum: 1
+            maximum: 365
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+      responses:
+        "200":
+          description: Paginated list of journal entries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JournalEntryList"
+    post:
+      summary: Create a new journal entry for a specific date
+      operationId: createJournalEntry
+      tags: [journal]
+      description: >
+        One entry per calendar date is enforced. Dates are interpreted as
+        server local time. A 409 is returned if an entry for the given date
+        already exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date, content]
+              properties:
+                date:
+                  type: string
+                  format: date
+                  example: "2026-03-22"
+                content:
+                  type: string
+                  minLength: 1
+                  example: "Had a productive morning. Finished the design doc and pushed the PR."
+      responses:
+        "201":
+          description: Journal entry created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JournalEntryDetail"
+        "409":
+          description: An entry for this date already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+
+  /journal/entries/{date}:
+    get:
+      summary: Retrieve the journal entry for a specific date
+      operationId: getJournalEntry
+      tags: [journal]
+      parameters:
+        - name: date
+          in: path
+          required: true
+          schema:
+            type: string
+            format: date
+          example: "2026-03-22"
+      responses:
+        "200":
+          description: Journal entry for the given date
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JournalEntryDetail"
+        "404":
+          description: No entry found for this date
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+    patch:
+      summary: Update the content of an existing journal entry
+      operationId: updateJournalEntry
+      tags: [journal]
+      description: >
+        Replaces the content of the entry. Clears any existing summary
+        (sets summary to null and status back to "draft"), since the summary
+        would be stale after a content edit.
+      parameters:
+        - name: date
+          in: path
+          required: true
+          schema:
+            type: string
+            format: date
+          example: "2026-03-22"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content:
+                  type: string
+                  minLength: 1
+      responses:
+        "200":
+          description: Updated journal entry (summary cleared)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JournalEntryDetail"
+        "404":
+          description: No entry found for this date
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+
+  /journal/entries/{date}/summarize:
+    post:
+      summary: Request an Ollama summary for a journal entry
+      operationId: summarizeJournalEntry
+      tags: [journal]
+      parameters:
+        - name: date
+          in: path
+          required: true
+          schema:
+            type: string
+            format: date
+          example: "2026-03-22"
+      responses:
+        "202":
+          description: Summarization job queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobQueued"
+        "404":
+          description: No entry found for this date
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetail"
+
+components:
+  schemas:
+
+    RecordingStatus:
+      type: string
+      enum: [recording, transcribing, summarizing, complete, failed]
+      description: >
+        Lifecycle states for a recording:
+        recording → transcribing → summarizing → complete.
+        Any step may transition to failed; use POST /recordings/{id}/retry to recover.
+
+    RecordingStarted:
+      type: object
+      required: [recording_id, status, started_at]
+      properties:
+        recording_id:
+          type: string
+          example: "rec_001"
+        label:
+          type: string
+          nullable: true
+          example: "Team standup"
+        status:
+          type: string
+          enum: [recording]
+        started_at:
+          type: string
+          format: date-time
+          example: "2026-03-22T09:00:00"
+
+    RecordingStopped:
+      type: object
+      required: [recording_id, status]
+      properties:
+        recording_id:
+          type: string
+          example: "rec_001"
+        status:
+          type: string
+          enum: [transcribing]
+
+    RecordingSummary:
+      type: object
+      required: [id, status, started_at]
+      properties:
+        id:
+          type: string
+          example: "rec_001"
+        label:
+          type: string
+          nullable: true
+          example: "Team standup"
+        status:
+          $ref: "#/components/schemas/RecordingStatus"
+        started_at:
+          type: string
+          format: date-time
+        duration_seconds:
+          type: integer
+          nullable: true
+          description: Wall-clock duration of the recording; null while recording is active
+
+    RecordingDetail:
+      allOf:
+        - $ref: "#/components/schemas/RecordingSummary"
+        - type: object
+          properties:
+            transcript:
+              type: string
+              nullable: true
+              description: Full transcript text from faster-whisper; null until transcription completes
+            summary:
+              type: string
+              nullable: true
+              description: LLM-generated summary from Ollama; null until summarization completes
+
+    RecordingList:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecordingSummary"
+        total:
+          type: integer
+          description: Total number of recordings matching the query (ignoring pagination)
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    JournalEntryStatus:
+      type: string
+      enum: [draft, summarizing, complete]
+      description: >
+        draft = no summary requested or summary was cleared by a PATCH.
+        summarizing = Ollama job is in progress.
+        complete = summary is attached.
+
+    JournalEntrySummary:
+      type: object
+      required: [id, date, created_at, status]
+      properties:
+        id:
+          type: string
+        date:
+          type: string
+          format: date
+          example: "2026-03-22"
+        content_preview:
+          type: string
+          nullable: true
+          description: First 200 characters of content, for list display
+        summary:
+          type: string
+          nullable: true
+        status:
+          $ref: "#/components/schemas/JournalEntryStatus"
+        created_at:
+          type: string
+          format: date-time
+
+    JournalEntryDetail:
+      type: object
+      required: [id, date, content, status, created_at]
+      properties:
+        id:
+          type: string
+        date:
+          type: string
+          format: date
+          example: "2026-03-22"
+        content:
+          type: string
+        summary:
+          type: string
+          nullable: true
+        status:
+          $ref: "#/components/schemas/JournalEntryStatus"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Set when content is PATCHed; null if never edited after creation
+
+    JournalEntryList:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/JournalEntrySummary"
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    JobQueued:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          type: string
+          description: ID of the recording or journal entry the job was queued for
+        status:
+          type: string
+          enum: [transcribing, summarizing]
+
+    HealthStatus:
+      type: object
+      required: [whisper, ollama]
+      properties:
+        whisper:
+          type: string
+          enum: [ok, unavailable]
+          description: >
+            "ok" if faster-whisper model can be loaded;
+            "unavailable" if the model file is missing or cannot be initialised
+        ollama:
+          type: string
+          enum: [ok, unavailable]
+          description: >
+            "ok" if the Ollama HTTP API responds at the configured endpoint;
+            "unavailable" otherwise
+
+    ErrorDetail:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: string
+          example: "Recording rec_999 not found"
